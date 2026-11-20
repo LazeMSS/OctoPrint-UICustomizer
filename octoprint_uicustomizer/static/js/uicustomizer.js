@@ -46,6 +46,41 @@ $(function() {
         self.settings = null;
         self.UICsettings = null;
         self.tempModel = parameters[2] ? parameters[2] : parameters[1];
+        // Track the selected tool on OctoPrint versions that do not expose
+        // printerStateViewModel.currentTool (e.g. OctoPrint 1.11.x).
+        // OctoPrint's ToolChange event supplies the new tool index.
+        self.currentToolIndex = null;
+        self.getActiveToolIndex = function() {
+            // Prefer OctoPrint's currentTool observable when available.
+            var stateViewModel = OctoPrint.coreui &&
+                OctoPrint.coreui.viewmodels &&
+                OctoPrint.coreui.viewmodels.printerStateViewModel;
+            if (stateViewModel && typeof stateViewModel.currentTool === 'function') {
+                var selectedTool = stateViewModel.currentTool();
+                if (selectedTool !== undefined && selectedTool !== null) {
+                    var match = /^tool(\d+)$/i.exec(String(selectedTool));
+                    if (match) {
+                        return parseInt(match[1], 10);
+                    }
+                    if (/^\d+$/.test(String(selectedTool))) {
+                        return parseInt(String(selectedTool), 10);
+                    }
+                }
+            }
+            return self.currentToolIndex;
+        };
+        self.onEventToolChange = function(payload) {
+            if (!payload || payload.new === undefined || payload.new === null) {
+                return;
+            }
+            var value = String(payload.new);
+            var match = /^tool(\d+)$/i.exec(value);
+            var toolIndex = match ? parseInt(match[1], 10) :
+                (/^\d+$/.test(value) ? parseInt(value, 10) : NaN);
+            if (isFinite(toolIndex) && toolIndex >= 0) {
+                self.currentToolIndex = toolIndex;
+            }
+        };
         self.newCam = (typeof self.coreSettings.webcam_webcams === 'function');
         self.classicCam = parameters[3];
 
@@ -272,9 +307,9 @@ $(function() {
                             textStr += htmlmarkupfix(response.data.body);
                         }
                     }
-                    new PNotify({title:titleStr, type: "info","text": textStr + textStrFooter,"hide":false});
+                    new PNotify({ title: titleStr, type: "info", "text": textStr + textStrFooter, "hide": false, text_escape: true });
                 }).fail(function( data ) {
-                    new PNotify({title:titleStr, type: "info","text": textStr + textStrFooter,"hide":false});
+                    new PNotify({ title: titleStr, type: "info", "text": textStr + textStrFooter, "hide": false, text_escape: true });
                 }).always(function(){
                     self.setStorage('themeversion',self.UICsettings.themeVersion(),false);
                 });
@@ -610,7 +645,7 @@ $(function() {
                 if (pluginData != null && 'enabled' in pluginData && pluginData.enabled == true){
                     self.logToConsole("Plugin issues detected: " + plugKeyName);
                     var optionsCust = $.extend(true,{},options);
-                    optionsCust.text = '"'+pluginData.name+'" plugin is installed and enabled. This might cause problems, ie. conflicts, broken layout, etc. when running together with UICustomizer.<br><br>It’s recommended to either disable UICustomizer or '+pluginData.name+'. <hr class="UICUpdateHR">';
+                    optionsCust.text = '"'+pluginData.name+'" plugin is installed and enabled. This might cause problems, ie. conflicts, broken layout, etc. when running together with UICustomizer.<br><br>Itâ€™s recommended to either disable UICustomizer or '+pluginData.name+'. <hr class="UICUpdateHR">';
                      optionsCust.confirm.buttons =
                      [
                         {
@@ -1326,6 +1361,11 @@ $(function() {
                 main.prepend(zoomclick);
                 // Double click
                 main.off('dblclick').on('dblclick',function(){
+                    // Double-click toggles: shrink when zoomed, zoom when not
+                    if ($('#UICWebCamFull').length){
+                        $('#UICWebCamShrink').trigger('click');
+                        return;
+                    }
                     zoomclick.trigger('click.UICWebCamClick');
                 });
 
@@ -1339,10 +1379,18 @@ $(function() {
                 }
 
                 zoomclick.off('click.UICWebCamClick').on('click.UICWebCamClick',function(){
-                    // Just in case
-                    $('#UICWebCamFull').remove();
+                    // Already zoomed: the webcam is inside the zoom box, so removing the box would take the webcam with it
+                    if ($('#UICWebCamFull').length){
+                        return false;
+                    }
                     // Hide any loading/info in the widget
                     $('#IUCWebcamContainer').find('.UICWebCamWidgetWait,.UICwebcamdockinfo').hide();
+                    // Remember where the webcam lives so shrinking can put it back
+                    var origins = (self.newCam ? main : main.find(childstr)).map(function(){
+                        return {el: this, parent: this.parentNode, next: this.nextSibling};
+                    }).get();
+                    var mainDisplay = main.length ? main[0].style.display : '';
+                    var scrollPos = $(window).scrollTop();
                     if (!self.newCam){
                         main.hide();
                     }
@@ -1440,8 +1488,24 @@ $(function() {
                         $('body').off('dragover.UICCam');
                         $('body').off('drop.UICCam');
                         $('#drop_overlay').removeClass('UICHideHard in');
+                        // Put the webcam back where it came from, then let the widget dock it if one is in use
+                        $.each(origins,function(i,o){
+                            o.parent.insertBefore(o.el,(o.next && o.next.parentNode == o.parent) ? o.next : null);
+                        });
+                        if (main.length){
+                            main[0].style.display = mainDisplay;
+                        }
+                        if (self.newCam){
+                            OctoPrint.coreui.viewmodels.controlViewModel.recreateIntersectionObservers();
+                        }
                         self.webcamAttachHandler();
                         $('#UICWebCamFull').remove();
+                        // Return the page to where it was scrolled before zooming. The browser can apply its own
+                        // scroll restore after leaving full screen, so set it again on the next frame.
+                        $(window).scrollTop(scrollPos);
+                        window.requestAnimationFrame(function(){
+                            $(window).scrollTop(scrollPos);
+                        });
                         return false;
                     });
                 });
@@ -1488,15 +1552,17 @@ $(function() {
                     $(this).parent().addClass('active');
                     $('#UICGcodeVWidgetZL').text($(this).text());
                     $('#UICGcodeVWidget').data('zoomlvl',$(this).data('zoomlvl'));
-                    // Save the settings but not when the settings has been opened
-                    if (!self.settingsBeenShown){
+                    // Save the settings but not when the settings has been opened,
+                    // and not when the click was triggered programmatically to
+                    // restore the stored zoom level (see below)
+                    if (!self.settingsBeenShown && !dontLoad){
                         OctoPrint.settings.savePluginSettings('uicustomizer',{'gcodeZoom':$(this).data('zoomlvl')});
                     }
                 });
                 if (typeof self.UICsettings.gcodeZoom == "undefined" && $('#UICGcodeVWidget ul.dropdown-menu a[data-zoomlvl="'+self.UICsettings.gcodeZoom()+'"]').length == 0){
-                    $('#UICGcodeVWidget ul.dropdown-menu a:first').trigger('click');
+                    $('#UICGcodeVWidget ul.dropdown-menu a:first').trigger('click', [true]);
                 }else{
-                    $('#UICGcodeVWidget ul.dropdown-menu a[data-zoomlvl="'+self.UICsettings.gcodeZoom()+'"]').trigger('click')
+                    $('#UICGcodeVWidget ul.dropdown-menu a[data-zoomlvl="'+self.UICsettings.gcodeZoom()+'"]').trigger('click', [true])
                 }
             }
         }
@@ -2860,7 +2926,8 @@ $(function() {
                             title: 'Unable to load themes',
                             text: 'Failed to load "'+self.ThemesExternalURL+'themes.json" file - internal files loaded as fallback.<br><br>Do you have any plugins blocking access to external sites, for example NoScript.<br><br><code>Error message: ' + jqXHR.status + " " + jqXHR.statusText   + '</code>',
                             type: "error",
-                            hide: false
+                            hide: false,
+                            text_escape: true
                         });
                         $.ajax({
                             url: self.ThemesInternalURL+'../themes.json',
@@ -3783,20 +3850,39 @@ $(function() {
 
                 // Build temps - these are kinda special
                 if(data.temps && data.temps[0]){
-                    if(self.tempModel.hasTools() && data.temps[0].tool0 != undefined){
-                        var calcVal = formatTemperature(data.temps[0].tool0.actual,false)+" / "+formatTemperature(data.temps[0].tool0.target,false);
+                    var activeToolIndex = self.getActiveToolIndex();
+                    var activeToolKey = activeToolIndex !== null && activeToolIndex !== undefined ?
+                        'tool' + activeToolIndex : null;
+                    var activeToolData = activeToolKey ? data.temps[0][activeToolKey] : undefined;
+                    if(self.tempModel.hasTools() && activeToolData != undefined){
+                        var calcVal = formatTemperature(activeToolData.actual,false)+" / "+formatTemperature(activeToolData.target,false);
                         setLabelFSWC('t0','Tool temperature','fas fa-fire', calcVal,false);
+                    }else if(self.tempModel.hasTools()){
+                        setLabelFSWC('t0','Tool temperature (active tool unknown)','fas fa-fire','-',false);
                     }
                     if(self.tempModel.hasBed() && data.temps[0].bed != undefined){
                         var calcVal = formatTemperature(data.temps[0].bed.actual,false)+" / "+formatTemperature(data.temps[0].bed.target,false);
                         setLabelFSWC('bed','Bed temperature','fas fa-window-minimize', calcVal,false);
                     }
                 }else{
-                    if(self.tempModel.hasTools() && self.tempModel.temperatures['tool0'].actual.length > 0 && self.tempModel.temperatures['tool0'].actual[self.tempModel.temperatures['tool0'].actual.length-1][1] != undefined){
-                        var tempAct  = self.tempModel.temperatures['tool0'].actual[self.tempModel.temperatures['tool0'].actual.length-1][1];
-                        var tempTrg  = self.tempModel.temperatures['tool0'].target[self.tempModel.temperatures['tool0'].target.length-1][1];
+                    var activeToolIndex = self.getActiveToolIndex();
+                    var activeToolKey = activeToolIndex !== null && activeToolIndex !== undefined ?
+                        'tool' + activeToolIndex : null;
+                    var activeToolHistory = activeToolKey && self.tempModel.temperatures ?
+                        self.tempModel.temperatures[activeToolKey] : undefined;
+                    var actualHistory = activeToolHistory && activeToolHistory.actual;
+                    var targetHistory = activeToolHistory && activeToolHistory.target;
+                    var actualLast = actualHistory && actualHistory.length ?
+                        actualHistory[actualHistory.length - 1] : undefined;
+                    var targetLast = targetHistory && targetHistory.length ?
+                        targetHistory[targetHistory.length - 1] : undefined;
+                    if(self.tempModel.hasTools() && actualLast && actualLast[1] != undefined){
+                        var tempAct = actualLast[1];
+                        var tempTrg = targetLast && targetLast[1] != undefined ? targetLast[1] : 0;
                         var calcVal = formatTemperature(tempAct,false)+" / "+formatTemperature(tempTrg,false);
-                       setLabelFSWC('t0','Tool temperature','fas fa-fire', calcVal,false);
+                        setLabelFSWC('t0','Tool temperature','fas fa-fire', calcVal,false);
+                    }else if(self.tempModel.hasTools()){
+                        setLabelFSWC('t0','Tool temperature (active tool unknown)','fas fa-fire','-',false);
                     }
                     if(self.tempModel.hasBed() && self.tempModel.temperatures['bed'].actual.length > 0 && self.tempModel.temperatures['bed'].actual[self.tempModel.temperatures['bed'].actual.length-1][1] != undefined){
                         var tempAct  = self.tempModel.temperatures['bed'].actual[self.tempModel.temperatures['bed'].actual.length-1][1];
