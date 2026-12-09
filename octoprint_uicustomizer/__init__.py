@@ -38,6 +38,24 @@ class UICustomizerPlugin(octoprint.plugin.StartupPlugin,
         themeLocal = self._settings.get(["themeLocal"],merged=True,asdict=True)
         if curTheme:
             self.setThemeFile(curTheme,themeLocal)
+        darkTheme = self.getDarkTheme()
+        if darkTheme:
+            self.setThemeFile(darkTheme,themeLocal,self.getStoredThemeVersion())
+
+    # Dark theme used when following the browser/OS light and dark mode - None if not in use
+    def getDarkTheme(self):
+        if not self._settings.get_boolean(["themeAuto"]):
+            return None
+        darkTheme = self._settings.get(["themeDark"],merged=True,asdict=True)
+        if not darkTheme or darkTheme == self._settings.get(["theme"],merged=True,asdict=True):
+            return None
+        return str(darkTheme)
+
+    def getStoredThemeVersion(self):
+        themeVersion = self._settings.get(["themeVersion"],merged=True,asdict=True)
+        if not themeVersion or str(themeVersion) == "0":
+            return False
+        return str(themeVersion)
 
     def setThemeFile(self,source,localTheme = True,themeVersion = False):
         srcTheme = os.path.join(self.baseFolder,source+'.css')
@@ -104,6 +122,9 @@ class UICustomizerPlugin(octoprint.plugin.StartupPlugin,
                             themeName = self._settings.get(["theme"],merged=True,asdict=True)
                             self._logger.info("New themes found - starting update. %s != %s : %s", themeVersionLocal, themeVersionRemote, themeName)
                             self.setThemeFile(str(themeName),False,themeVersionRemote)
+                            darkTheme = self.getDarkTheme()
+                            if darkTheme:
+                                self.setThemeFile(darkTheme,False,themeVersionRemote)
 
     def on_settings_save(self,data):
         # save
@@ -115,6 +136,14 @@ class UICustomizerPlugin(octoprint.plugin.StartupPlugin,
             themeLocal = self._settings.get(["themeLocal"],merged=True,asdict=True)
             self._logger.info("Saving theme \"%s\"",str(data['theme']))
             self.setThemeFile(str(data['theme']),themeLocal)
+
+        # Dark theme for light/dark mode following
+        if 'themeDark' in data or 'themeAuto' in data:
+            darkTheme = self.getDarkTheme()
+            if darkTheme:
+                themeLocal = self._settings.get(["themeLocal"],merged=True,asdict=True)
+                self._logger.info("Saving dark theme \"%s\"",darkTheme)
+                self.setThemeFile(darkTheme,themeLocal,self.getStoredThemeVersion())
 
     # default settings
     def get_settings_defaults(self):
@@ -165,6 +194,8 @@ class UICustomizerPlugin(octoprint.plugin.StartupPlugin,
             "topIconSort" : [],
             "gcodeZoom": 3,
             "theme" : "default",
+            "themeAuto" : False,
+            "themeDark" : "slate",
             "themeLocal" : True,
             "customCSS" : "",
             "themeVersion": "0"

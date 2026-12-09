@@ -74,8 +74,18 @@
                 </div>
             </fieldset>
         </div>
-         <div class="tab-pane" id="settings_uicustomizer_themes">
+         <div class="tab-pane" id="settings_uicustomizer_themes" data-bind="css: {UICThemeAutoOn: settings.plugins.uicustomizer.themeAuto}">
             <h4>{{ _('Themes') }}</h4>
+            <div class="UICThemeAutoBox">
+                <label class="checkbox" title="{{ _('Switch between a light and a dark theme following the color scheme of the browser/operating system') }}"><input type="checkbox" id="UICThemeAuto" data-bind="checked: settings.plugins.uicustomizer.themeAuto"> {{ _('Follow browser/system light and dark mode') }}</label>
+                <div data-bind="visible: settings.plugins.uicustomizer.themeAuto">
+                    <div class="btn-group" id="UICThemeSlot">
+                        <button type="button" class="btn btn-small active" data-slot="light"><i class="fas fa-check"></i> {{ _('Select light theme') }}</button>
+                        <button type="button" class="btn btn-small" data-slot="dark"><i class="fas fa-moon"></i> {{ _('Select dark theme') }}</button>
+                    </div>
+                    <span class="help-block">{{ _('Choose which theme you are selecting and click a theme below. The check mark is the light theme, the moon is the dark theme.') }}</span>
+                </div>
+            </div>
             <div id="settings_uicustomizer_themesContent"></div>
         </div>
         <div class="tab-pane" id="settings_uicustomizer_layout">

@@ -1334,6 +1334,29 @@ html.themeify #UICsetMenuShow{
     animation-iteration-count: infinite;
 }
 
+/* Light/dark mode theme selection */
+#settings_uicustomizer_themes .UICThemeAutoBox{
+    margin-bottom: 10px;
+}
+#settings_uicustomizer_themes .UICThemeAutoBox .help-block{
+    margin-top: 5px;
+}
+#settings_uicustomizer_themesContent a.UICsetTheme.thumbnail{
+    position: relative;
+}
+#settings_uicustomizer_themes.UICThemeAutoOn #settings_uicustomizer_themesContent li.UICThemeSelectedDark a.UICsetTheme.thumbnail:after{
+    content: "\f186";
+    position: absolute;
+    top: 5px;
+    right: 10px;
+    font-family: "Font Awesome 5 Free","FontAwesome";
+    font-weight: 900;
+    font-size: 3em;
+    line-height: 1;
+    z-index: 10;
+    text-shadow: 0 0 2px #000000;
+}
+
 #settings_uicustomizer_themesContent li.UICThemeSelected a.UICsetTheme.thumbnail:before{
     content: "\f00c";
     display: inline-block;

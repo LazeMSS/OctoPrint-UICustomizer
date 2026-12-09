@@ -18,6 +18,15 @@ if (Modernizr.localstorage){
         UICThemeV = localStorage['plugin.uicustomizer.themeversion'];
     }
 
+    // Follow the browser/OS light and dark mode if enabled
+    var UICStorPrefix = 'plugin.uicustomizer.' + ((window.location.pathname != "/") ? window.location.pathname : '');
+    if (localStorage[UICStorPrefix+'themeAuto'] == "true" && window.matchMedia){
+        var UICAutoTheme = localStorage[UICStorPrefix+(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'themeDark' : 'themeLight')];
+        if (UICAutoTheme != undefined && UICAutoTheme != ""){
+            UICPreLoadTheme = UICAutoTheme;
+        }
+    }
+
     if (UICPreLoadTheme == undefined || UICPreLoadTheme == "" || UICPreLoadTheme == null){
         UICPreLoadTheme = "default";
     }
@@ -27,7 +36,7 @@ if (Modernizr.localstorage){
 }
 // Prevent browser caching we use the names
 $('body').append('<link class="UICThemeCSS" rel="stylesheet" href="./plugin/uicustomizer/theme/'+UICPreLoadTheme+'.css?v='+UICThemeV+'">');
-delete UICPreLoadTheme,UICThemeV;
+delete UICPreLoadTheme,UICThemeV,UICStorPrefix,UICAutoTheme;
 // we will remove it again if user has opted out - this will just make it more clean on showing the UI
 $('body').append('<link class="UICBSResp" rel="stylesheet" href="./plugin/uicustomizer/static/css/bootstrap-responsive.css">');
 
@@ -696,7 +705,9 @@ $(function() {
             self.set_fluidLayout(self.UICsettings.fluidLayout());
 
             // Set theme on startup
-            self.set_theme(self.UICsettings.theme(),false);
+            self.set_theme(self.activeTheme(),false);
+            self.storeAutoTheme();
+            self.watchDarkMode();
 
             // Run in responsive mode
             self.set_responsiveMode(self.UICsettings.responsiveMode());
@@ -749,6 +760,9 @@ $(function() {
                 };
             }else{
                 // Add UI Customizer related theming
+                $('html').removeClass (function (index, className) {
+                    return (className.match (/UICTheme_\S+/g) || []).join(' ');
+                });
                 $('html').addClass('UICDefaultTheme UICCustomTheme UICTheme_'+themeName);
                 $('#UICCustStandardTheme,#UICCustThemeify').remove();
             }
@@ -812,8 +826,63 @@ $(function() {
         }
 
         // ------------------------------------------------------------------------------------------------------------------------
+        // Follow the browser/OS light and dark mode
+        self.darkModeQuery = (window.matchMedia) ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        self.darkModeWatching = false;
+
+        self.isDarkMode = function(){
+            return self.darkModeQuery != null && self.darkModeQuery.matches;
+        }
+
+        // Pick the light or dark theme
+        self.resolveTheme = function(lightTheme,darkTheme,autoMode){
+            if (autoMode && darkTheme && self.isDarkMode()){
+                return darkTheme;
+            }
+            return lightTheme;
+        }
+
+        // The theme that should be active based on the saved settings
+        self.activeTheme = function(){
+            return self.resolveTheme(self.UICsettings.theme(),self.UICsettings.themeDark(),self.UICsettings.themeAuto());
+        }
+
+        // The theme to preview based on the current selections in the settings dialog
+        self.previewTheme = function(){
+            var lightSel = $('#settings_uicustomizer_themesContent li.UICThemeSelected').data('uictheme');
+            var darkSel = $('#settings_uicustomizer_themesContent li.UICThemeSelectedDark').data('uictheme');
+            return self.resolveTheme(lightSel,darkSel,$('#UICThemeAuto').is(':checked'));
+        }
+
+        // Store the light/dark settings so the preloader can pick the right theme
+        self.storeAutoTheme = function(){
+            self.setStorage('themeAuto',self.UICsettings.themeAuto() ? "true" : "false",false);
+            self.setStorage('themeLight',self.UICsettings.theme(),false);
+            self.setStorage('themeDark',self.UICsettings.themeDark(),false);
+        }
+
+        // Switch theme when the browser/OS mode changes
+        self.watchDarkMode = function(){
+            if (self.darkModeQuery == null || self.darkModeWatching){
+                return;
+            }
+            self.darkModeWatching = true;
+            var modeChanged = function(){
+                if (self.UICsettings.themeAuto() && !self.previewOn){
+                    self.logToConsole("Color scheme changed - dark mode: " + self.isDarkMode());
+                    self.set_theme(self.activeTheme(),false);
+                }
+            };
+            if (typeof self.darkModeQuery.addEventListener == "function"){
+                self.darkModeQuery.addEventListener('change',modeChanged);
+            }else if (typeof self.darkModeQuery.addListener == "function"){
+                self.darkModeQuery.addListener(modeChanged);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------------------------------------------
         self.updateStandardTheme = function(curTheme){
-            if (self.UICsettings.theme() != null && self.UICsettings.theme() != "default"){
+            if (self.activeTheme() != null && self.activeTheme() != "default"){
                 $('#UICCustStandardTheme').remove();
                 return;
             }
@@ -865,7 +934,7 @@ $(function() {
 
         // ------------------------------------------------------------------------------------------------------------------------
         self.updateThemify = function(curTheme){
-            if (self.UICsettings.theme() != null && self.UICsettings.theme() != "default"){
+            if (self.activeTheme() != null && self.activeTheme() != "default"){
                 $('#UICCustThemeify').remove();
                 return;
             }
@@ -2919,12 +2988,47 @@ $(function() {
                 if (self.previewOn){
                     self.set_theme(selectedTheme,true);
                 }
-                self.setThemeSelected(selectedTheme);
+                if ($('#UICThemeAuto').is(':checked') && $('#UICThemeSlot button.active').data('slot') == "dark"){
+                    self.setThemeSelectedDark(selectedTheme);
+                }else{
+                    self.setThemeSelected(selectedTheme);
+                }
                 return false;
+            });
+
+            // Choose if we are selecting the light or the dark theme
+            $('#UICThemeSlot button').off('click').on('click',function(){
+                $('#UICThemeSlot button').removeClass('active');
+                $(this).addClass('active');
+                if (self.previewOn){
+                    var selClass = ($(this).data('slot') == "dark") ? 'UICThemeSelectedDark' : 'UICThemeSelected';
+                    self.set_theme($('#settings_uicustomizer_themesContent li.'+selClass).data('uictheme'),true);
+                }
+                return false;
+            });
+
+            // Preview follows the light/dark toggle
+            $('#UICThemeAuto').off('change.uicus').on('change.uicus',function(){
+                if (self.previewOn){
+                    self.set_theme(self.previewTheme(),true);
+                }
             });
 
             // Set themes when done
             self.setThemeSelected();
+            self.setThemeSelectedDark();
+        }
+
+        // Set dark theme selected - used when following the browser/OS light and dark mode
+        self.setThemeSelectedDark = function(theme){
+            if (theme == undefined){
+                theme = self.UICsettings.themeDark();
+            }
+            if (!$('#settings_uicustomizer_themesContent li[data-uictheme="'+theme+'"]').length){
+                theme = "default";
+            }
+            $('#settings_uicustomizer_themesContent li').removeClass('UICThemeSelectedDark');
+            $('#settings_uicustomizer_themesContent li[data-uictheme="'+theme+'"]').addClass('UICThemeSelectedDark');
         }
 
         // Set theme selected
@@ -3452,8 +3556,7 @@ $(function() {
                 });
 
                 // Set theme when updating it all
-                var themeSel = $('#settings_uicustomizer_themesContent li.UICThemeSelected').data('uictheme');
-                self.set_theme(themeSel,true);
+                self.set_theme(self.previewTheme(),true);
 
                 // Update all
                 $('#settings_plugin_uicustomizer input:checkbox[data-settingtype]').trigger('change.uicus');
@@ -3487,7 +3590,7 @@ $(function() {
                 // Remove preview toggles and restore the views when turning preview off/on
                 if (self.previewHasBeenOn){
                     // Restore theme
-                    self.set_theme(self.UICsettings.theme(),false);
+                    self.set_theme(self.activeTheme(),false);
 
                     // Restore
                     $('.UICPreviewRestore[data-orgvis]').each(function(){
@@ -3577,6 +3680,7 @@ $(function() {
                 if (self.ThemesLoaded){
                     self.logToConsole(" ----> Themes have been loaded - we can save <----");
                     self.UICsettings.theme($('#settings_uicustomizer_themesContent li.UICThemeSelected').data('uictheme'));
+                    self.UICsettings.themeDark($('#settings_uicustomizer_themesContent li.UICThemeSelectedDark').data('uictheme'));
                     // we are usin the external URL for themes - normal but it might fail and we use the local
                     if (self.ThemesBaseURL != self.ThemesInternalURL){
                         self.UICsettings.themeLocal(false);
