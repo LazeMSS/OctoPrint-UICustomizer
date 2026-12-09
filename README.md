@@ -69,6 +69,8 @@ The configuration is split into 6 tabs - all have an preview option in the top r
 
 ### Themes
 Select a theme - notice you can enable preview and see the theme in a realtime preview.
+
+Enable "Follow browser/system light and dark mode" to select both a light and a dark theme. UI Customizer then switches between them automatically following the color scheme of your browser/operating system (`prefers-color-scheme`), also while the page is open.
 When clicking this tab for the first time you will need to confirm that it's okay to download the different themes from the remote themes site (https://lazemss.github.io/OctoPrint-UICustomizerThemes/) this is done in so we can update themes without updating the plugin.
 ![](extras/s6.png)<br/><br/>
 
